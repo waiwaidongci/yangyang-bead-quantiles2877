@@ -68,6 +68,27 @@ class Histogram:
         fraction = (probability - interval.lower_percentile) / (interval.upper_percentile - interval.lower_percentile)
         return interval.lower_um + fraction * (interval.upper_um - interval.lower_um)
 
+    def snapshot(self) -> dict:
+        """Freeze the fitted CDF so a stored version is unaffected by later imports."""
+        return {
+            "sample_id": self.sample_id,
+            "bead_count": self.bead_count,
+            "intervals": [
+                {"lower_um": interval.lower_um, "upper_um": interval.upper_um,
+                 "lower_percentile": interval.lower_percentile,
+                 "upper_percentile": interval.upper_percentile,
+                 "bead_count": interval.bead_count}
+                for interval in self.intervals
+            ],
+        }
+
+    @classmethod
+    def restore(cls, snapshot: dict) -> "Histogram":
+        intervals = tuple(Interval(**entry) for entry in snapshot["intervals"])
+        return cls(snapshot["sample_id"], snapshot["bead_count"], intervals,
+                   tuple(entry.lower_um for entry in intervals),
+                   tuple(entry.upper_percentile for entry in intervals))
+
 
 @dataclass(frozen=True)
 class Mapping:
@@ -87,3 +108,10 @@ class QuantileMap:
             return Mapping(probability, None, status)
         aligned = self.reference.quantile(probability)
         return Mapping(probability, aligned, REFERENCE_GAP if aligned is None else MAPPED)
+
+    def snapshot(self) -> dict:
+        return {"test": self.test.snapshot(), "reference": self.reference.snapshot()}
+
+    @classmethod
+    def restore(cls, snapshot: dict) -> "QuantileMap":
+        return cls(Histogram.restore(snapshot["test"]), Histogram.restore(snapshot["reference"]))

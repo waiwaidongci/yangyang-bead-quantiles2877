@@ -69,3 +69,16 @@ python3 -c 'import json,sys; print(json.dumps({"name":"验收回导台账","csv"
 7. 08:50，负责人在 `GET /api/audit` 核对导入、排队、执行、完成及复核状态。
 
 状态和角色集中在 `backend/src/constants/workflow.py`，由 API schema、服务和数据表引用。项目模型在 `backend/src/domain`，依次包含数据契约、演示采样、行校验、拟合、评估和业务决策。项目首次在容器数据库运行时由 `backend/migrations/bootstrap.py` 建表。用 `docker compose down` 停止，演示验收完成后可用 `docker compose down -v --remove-orphans` 移除演示卷。
+
+## 盲样评比与版本交接
+
+在用和候选两套逐袋换算版本（`MapVersion`）在每批盲样开盲前先登记，并把整批的逐袋预测冻结在 `blind_batches.predictions` 里。规则如下：
+
+- **封样**（`POST /api/batches`）：指定当前在用版与候选版、每袋 D50，服务器一次算出两套逐袋预测。此后无论校准台账如何变化，本批预测都不再重算。
+- **实测入账**（`POST /api/batches/{id}/measurements`）：记录盲样袋的参考台实测；实测一经入账即供后续拟合，重复入账返回 409。只有**两套换算都没有把本批实测用于拟合**（`fit_batch_ids`）时本批才算有效评比。
+- **接手/发单**（`POST /api/batches/{id}/handover`，负责人）：候选版必须换算齐全（对手能算的袋它都能算），且整批平均绝对误差更小才接手；在用版漏算按输。无论谁接手，`GET /api/batches/{id}/slip` 都会按 `BatchStatus` 冻结当时的分档单。
+- **更正**（`POST /api/batches/{id}/corrections`）：晚到的实测更正仍用**原预测**重算。若更正令已发单的胜绩不再成立，原候选版与靠它作对手过关的各代后继一律停发新单（`suspended`），原在用版恢复；已发分档单原样保留，可继续下载。
+- **独立盲样复验**：停发版本可用 `reverification: true` 与当前在用版再封一批；通过复验后回到候选身份。
+
+处理顺序以 `batch_ledger` 的自增 id 为准，实测、更正、接手和发单并发写入时按入账顺序串行处理。
+

@@ -39,7 +39,7 @@ def _diameter(value: str, line: int, field: str) -> float:
     return diameter
 
 
-def parse_rows(raw_rows: list[dict[str, str]]) -> list[Bin | Reading]:
+def parse_rows(raw_rows: list[dict[str, str]], *, require_blind: bool = True) -> list[Bin | Reading]:
     if not isinstance(raw_rows, list) or not raw_rows:
         raise ValueError("CSV 至少需要一行记录")
     parsed = []
@@ -67,11 +67,11 @@ def parse_rows(raw_rows: list[dict[str, str]]) -> list[Bin | Reading]:
             if stage == TRANSFER and bench != TEST:
                 raise ValueError(f"CSV 第 {line} 行的待转档记录只接受待校准台读数")
             parsed.append(Reading(stage, bench, sample, _diameter(diameter, line, "d50_um")))
-    assemble(parsed)
+    assemble(parsed, require_blind=require_blind)
     return parsed
 
 
-def assemble(rows: list[Bin | Reading]) -> Study:
+def assemble(rows: list[Bin | Reading], *, require_blind: bool = True) -> Study:
     baseline: dict[str, list[Bin]] = {TEST: [], REFERENCE: []}
     blind_readings: dict[str, dict[str, float]] = {}
     transfer: dict[str, float] = {}
@@ -99,7 +99,7 @@ def assemble(rows: list[Bin | Reading]) -> Study:
         if any(first.upper_um != second.lower_um for first, second in zip(bins, bins[1:])):
             raise ValueError(f"{bench} 台基线区间须首尾相接，空区间请显式填写 0")
 
-    if not blind_readings:
+    if require_blind and not blind_readings:
         raise ValueError("至少需要一组有两台读数的盲样")
     blind = {}
     for sample, pair in blind_readings.items():
